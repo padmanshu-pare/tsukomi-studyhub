@@ -2,6 +2,7 @@ import os
 import re
 import uuid
 import json
+from html import unescape
 from urllib.parse import parse_qs, urlencode, urlparse
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
@@ -155,40 +156,122 @@ def _clean_text(value):
 
 
 def _extract_section_lines(description, heading_patterns):
+    """Extract bullet/list items from a labelled section in a YouTube description."""
     lines = [line.strip() for line in (description or "").splitlines()]
     found = []
     active = False
+
     for line in lines:
         if not line:
             if active and found:
-                break
+                # Keep going through one blank line; YouTube descriptions often
+                # contain spacing between a heading and its bullets.
+                continue
             continue
+
         if any(re.search(pattern, line, re.I) for pattern in heading_patterns):
             active = True
             continue
-        if active:
-            if re.match(r"^(🎯|📚|📘|🧮|🔥|#|subscribe|perfect for|important numericals)", line, re.I):
-                if not found:
-                    continue
+
+        if not active:
+            continue
+
+        # A new common section heading means the current section is over.
+        if re.match(
+            r"^(?:🎯|📚|📘|🧮|🔥|📄|👍|💬|📤|🔔|#|subscribe|perfect for|important numericals|download|free pdf)",
+            line,
+            re.I,
+        ):
+            if found:
                 break
-            item = re.sub(r"^[•*\-–—\d.)]+\s*", "", line).strip()
-            if item:
-                found.append(item)
-    return found
+            continue
+
+        item = re.sub(r"^[•*\-–—\d.)]+\s*", "", line).strip()
+        item = re.sub(r"^✅\s*", "", item).strip()
+        if item:
+            found.append(item)
+
+    return found[:30]
+
+
+def _extract_youtube_page_metadata(video_id, canonical_url):
+    """Best-effort public-page fallback when YOUTUBE_API_KEY is unavailable.
+
+    YouTube's oEmbed endpoint intentionally does not expose the description.
+    The public watch page usually contains the description in the embedded
+    player JSON, so we use it as a fallback. This is deliberately best-effort:
+    the official Data API remains the preferred source.
+    """
+    result = {
+        "description": "",
+        "published_at": "",
+        "page_metadata_available": False,
+    }
+
+    request = Request(
+        canonical_url,
+        headers={
+            "User-Agent": (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                "AppleWebKit/537.36 Chrome/151.0 Safari/537.36"
+            ),
+            "Accept-Language": "en-US,en;q=0.9",
+        },
+    )
+
+    with urlopen(request, timeout=12) as response:
+        html = response.read().decode("utf-8", errors="replace")
+
+    # Preferred: player response contains the complete shortDescription.
+    match = re.search(r'"shortDescription":"((?:\\.|[^"\\])*)"', html)
+    if match:
+        try:
+            result["description"] = json.loads('"' + match.group(1) + '"')
+        except Exception:
+            result["description"] = unescape(match.group(1))
+
+    if not result["description"]:
+        # Fallback to the page's description meta tag.
+        meta_match = re.search(
+            r'<meta[^>]+(?:name|property)=["\'](?:description|og:description)["\'][^>]+content=["\']([^"\']*)',
+            html,
+            re.I,
+        )
+        if meta_match:
+            result["description"] = unescape(meta_match.group(1))
+
+    date_match = re.search(r'"publishDate":"(\d{4}-\d{2}-\d{2})"', html)
+    if date_match:
+        result["published_at"] = date_match.group(1)
+    else:
+        date_match = re.search(r'itemprop=["\']datePublished["\'][^>]+content=["\']([^"\']+)', html, re.I)
+        if date_match:
+            result["published_at"] = date_match.group(1)
+
+    result["page_metadata_available"] = bool(
+        result["description"] or result["published_at"]
+    )
+    return result
 
 
 def infer_youtube_metadata(title, description):
-    """Infer StudyHub fields from the video's title/description."""
+    """Infer StudyHub fields from the video's title and description."""
     text = f"{title}\n{description}"
     lower = text.lower()
 
     unit_match = re.search(r"\bunit\s*[-:]?\s*(\d+)\b", text, re.I)
-    semester_match = re.search(r"\b(?:b\.?tech\s*)?(\d+)(?:st|nd|rd|th)?\s*(?:semester|sem)\b", text, re.I)
+    semester_match = re.search(
+        r"\b(?:b\.?tech\s*)?(\d+)(?:st|nd|rd|th)?\s*(?:semester|sem)\b",
+        text,
+        re.I,
+    )
     year_match = re.search(r"\b([1-4])(?:st|nd|rd|th)?\s*year\b", text, re.I)
-    code_match = re.search(r"\b([A-Z]{2,6}[- ]\d{2,4})\b", title.upper())
+    code_match = re.search(r"\b([A-Z]{2,8}[- ]\d{2,4})\b", text.upper())
 
     semester = semester_match.group(1) if semester_match else ""
     year = year_match.group(1) if year_match else ""
+
+    # RGPV semester mapping: Sem 1-2 = Year 1, 3-4 = Year 2, etc.
     if not year and semester:
         try:
             year = str((int(semester) + 1) // 2)
@@ -202,7 +285,7 @@ def infer_youtube_metadata(title, description):
         (r"analysis\s*(?:and|&)\s*design\s*of\s*algorithms?|\bada\b", "Analysis & Design of Algorithms"),
         (r"software\s+engineering|\bse\b", "Software Engineering"),
         (r"programming\s+practices?", "Programming Practices"),
-        (r"mathematics\s*[- ]?\s*(?:iii|3|3rd)", "Mathematics-III"),
+        (r"mathematics\s*[- ]?(?:iii|3|3rd)", "Mathematics-III"),
     ]
     for pattern, name in subject_patterns:
         if re.search(pattern, lower, re.I):
@@ -223,7 +306,12 @@ def infer_youtube_metadata(title, description):
     main_topic = ""
     title_parts = [part.strip() for part in title.split("|") if part.strip()]
     if len(title_parts) >= 2:
-        main_topic = re.sub(r"\bone\s*shot\b", "", title_parts[1], flags=re.I).strip(" -🔥")
+        main_topic = re.sub(
+            r"\bone\s*shot\b|\bcomplete\s*revision\b",
+            "",
+            title_parts[1],
+            flags=re.I,
+        ).strip(" -🔥")
 
     topics = _extract_section_lines(
         description,
@@ -245,12 +333,21 @@ def infer_youtube_metadata(title, description):
 
     hashtags = sorted(set(re.findall(r"#[A-Za-z0-9_]+", description or "")))
 
-    pdf_match = re.search(
-        r"(?:pdf\s*(?:link|notes?)?|notes?\s*(?:link|pdf)?)\s*[-:]?\s*(https?://\S+)",
-        description or "",
-        re.I,
-    )
-    notes_url = pdf_match.group(1).rstrip(")>]>,") if pdf_match else ""
+    # PDF/notes links commonly appear on the line after the label, sometimes
+    # with an emoji. Prefer Drive/Docs links and otherwise accept a direct PDF.
+    all_urls = re.findall(r"https?://[^\s<>\"']+", description or "")
+    cleaned_urls = [url.rstrip(".,)>]}") for url in all_urls]
+    notes_url = ""
+
+    for url in cleaned_urls:
+        if re.search(r"drive\.google\.com|docs\.google\.com|\.pdf(?:\?|$)", url, re.I):
+            notes_url = url
+            break
+
+    if not notes_url:
+        for match in re.finditer(r"(?:pdf|notes?|download)[^\n]{0,250}(https?://\S+)", description or "", re.I):
+            notes_url = match.group(1).rstrip(".,)>]}")
+            break
 
     return {
         "year": year,
@@ -279,9 +376,10 @@ def fetch_youtube_metadata(youtube_url):
         "thumbnail_url": f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg",
         "metadata_source": "youtube_oembed",
         "api_available": bool(YOUTUBE_API_KEY),
+        "page_fallback_used": False,
     }
 
-    # oEmbed provides basic public metadata without an API key.
+    # oEmbed provides title/channel/thumbnail without an API key.
     try:
         oembed = _http_json(
             "https://www.youtube.com/oembed?" + urlencode({"url": canonical_url, "format": "json"})
@@ -295,7 +393,6 @@ def fetch_youtube_metadata(youtube_url):
     except Exception:
         result.update({"title": "", "channel_title": "", "channel_url": ""})
 
-    # Official YouTube Data API adds description, duration, statistics, tags and publish date.
     if YOUTUBE_API_KEY:
         params = urlencode({
             "part": "snippet,contentDetails,statistics,status",
@@ -333,14 +430,30 @@ def fetch_youtube_metadata(youtube_url):
             "comment_count": int(stats.get("commentCount", 0) or 0),
         })
     else:
-        result["description"] = ""
-        result["tags"] = []
-        result["duration_seconds"] = None
-        result["view_count"] = None
-        result["like_count"] = None
-        result["comment_count"] = None
-        result["published_at"] = ""
-        result["channel_id"] = ""
+        result.update({
+            "description": "",
+            "tags": [],
+            "duration_seconds": None,
+            "view_count": None,
+            "like_count": None,
+            "comment_count": None,
+            "published_at": "",
+            "channel_id": "",
+        })
+
+        # Try the public YouTube page so the importer can still detect the
+        # description, RGPV fields and Google Drive PDF without an API key.
+        try:
+            page_meta = _extract_youtube_page_metadata(video_id, canonical_url)
+            if page_meta.get("description"):
+                result["description"] = page_meta["description"]
+                result["metadata_source"] = "youtube_oembed+public_page"
+                result["page_fallback_used"] = True
+            if page_meta.get("published_at"):
+                result["published_at"] = page_meta["published_at"]
+        except Exception:
+            # oEmbed is still useful even if YouTube blocks the public-page fallback.
+            pass
 
     result.update(infer_youtube_metadata(result.get("title", ""), result.get("description", "")))
     result["slug"] = slugify(result.get("title", ""))

@@ -474,7 +474,8 @@
                         Video Title
                       </label>
 
-                      <input name="title" id="admin-title" placeholder="COA Unit 1 — Introduction to Computer Organization">
+                      <input name="title" id="admin-title"
+                        placeholder="COA Unit 1 — Introduction to Computer Organization">
 
                     </div>
 
@@ -996,6 +997,14 @@
       youtubeImportStatus.textContent = message;
     }
 
+    function getOrdinal(number) {
+      const n = Number(number);
+      if (n === 1) return "1st";
+      if (n === 2) return "2nd";
+      if (n === 3) return "3rd";
+      return n + "th";
+    }
+
     function setSelectValue(select, value) {
       if (!select || value === undefined || value === null || value === "") return;
       const stringValue = String(value);
@@ -1009,15 +1018,30 @@
       select.value = stringValue;
     }
 
+    function populateAcademicFields(year, semester, subject) {
+      if (year) {
+        setSelectValue(yearSelect, year);
+        yearSelect.dispatchEvent(new Event("change"));
+      }
+      if (semester) {
+        setSelectValue(semesterSelect, semester);
+        semesterSelect.dispatchEvent(new Event("change"));
+      }
+      if (subject) {
+        setSelectValue(subjectSelect, subject);
+      }
+    }
+
     function renderDetected(metadata) {
       const badges = [];
       if (metadata.subject) badges.push("Subject: " + metadata.subject);
       if (metadata.unit) badges.push("Unit " + metadata.unit);
-      if (metadata.semester) badges.push(metadata.semester + "th Semester");
-      if (metadata.year) badges.push(metadata.year + "th Year");
+      if (metadata.semester) badges.push(getOrdinal(metadata.semester) + " Semester");
+      if (metadata.year) badges.push(getOrdinal(metadata.year) + " Year");
       if (metadata.subject_code) badges.push(metadata.subject_code);
       if (metadata.notes_url) badges.push("📄 PDF detected");
       if (metadata.topics && metadata.topics.length) badges.push(metadata.topics.length + " topics detected");
+      if (metadata.page_fallback_used) badges.push("YouTube page metadata");
 
       youtubeDetectedBadges.innerHTML = "";
       badges.forEach(text => {
@@ -1030,8 +1054,8 @@
       const rows = [
         ["Subject", metadata.subject || "Not detected"],
         ["Unit", metadata.unit ? "Unit " + metadata.unit : "Not detected"],
-        ["Year", metadata.year ? metadata.year + "th Year" : "Not detected"],
-        ["Semester", metadata.semester ? metadata.semester + "th Semester" : "Not detected"],
+        ["Year", metadata.year ? getOrdinal(metadata.year) + " Year" : "Not detected"],
+        ["Semester", metadata.semester ? getOrdinal(metadata.semester) + " Semester" : "Not detected"],
         ["Subject Code", metadata.subject_code || "Not detected"],
         ["Main Topic", metadata.main_topic || "Not detected"],
         ["Notes/PDF", metadata.notes_url ? "Detected from description" : "Not found"],
@@ -1078,10 +1102,8 @@
         document.getElementById("admin-description").value = metadata.description || "";
         document.getElementById("admin-notes-url").value = metadata.notes_url || "";
 
-        setSelectValue(document.getElementById("admin-year"), metadata.year);
-        setSelectValue(document.getElementById("admin-semester"), metadata.semester);
+        populateAcademicFields(metadata.year, metadata.semester, metadata.subject);
         setSelectValue(document.getElementById("admin-unit"), metadata.unit);
-        setSelectValue(document.getElementById("admin-subject"), metadata.subject);
 
         youtubePreviewThumbnail.src = metadata.thumbnail_url || "";
         youtubePreviewTitle.textContent = metadata.title || "YouTube Video";
@@ -1089,10 +1111,19 @@
         youtubePreview.hidden = false;
         renderDetected(metadata);
 
-        const sourceMessage = metadata.api_available
-          ? "Video imported successfully. Review the detected fields before publishing."
-          : "Basic metadata imported. Add YOUTUBE_API_KEY to also fetch description, duration, stats and tags.";
-        setImportStatus(sourceMessage, metadata.api_available ? "success" : "warning");
+        let sourceMessage;
+        let sourceType;
+        if (metadata.api_available) {
+          sourceMessage = "Video imported successfully using YouTube Data API. Review the detected fields before publishing.";
+          sourceType = "success";
+        } else if (metadata.page_fallback_used) {
+          sourceMessage = "Video imported. Description and course fields were detected from the public YouTube page. Add YOUTUBE_API_KEY for duration, stats and tags.";
+          sourceType = "success";
+        } else {
+          sourceMessage = "Basic metadata imported. YouTube did not expose the description without an API key, so some fields may need manual entry.";
+          sourceType = "warning";
+        }
+        setImportStatus(sourceMessage, sourceType);
 
       } catch (error) {
         setImportStatus(error.message, "error");

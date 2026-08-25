@@ -1,0 +1,72 @@
+<aside class="admin-sidebar">
+    <div>
+        <div class="admin-brand">
+            <div class="admin-brand-icon">✦</div>
+
+            <div class="admin-brand-text">
+                <strong>TSUKOMI</strong>
+                <span>PADHAYEGA</span>
+            </div>
+        </div>
+
+        <nav class="admin-nav">
+
+            <div class="admin-nav-title">MAIN</div>
+
+            <a href="{{ url_for('admin_dashboard') }}"
+                class="admin-nav-link {% if request.endpoint == 'admin_dashboard' %}active{% endif %}">
+                <span class="admin-nav-icon">⌂</span>
+                <span class="admin-nav-text">Dashboard</span>
+            </a>
+
+
+            <div class="admin-nav-title">CONTENT</div>
+
+            <a href="{{ url_for('admin_dashboard') }}#youtube-import" class="admin-nav-link">
+                <span class="admin-nav-icon">⚡</span>
+                <span class="admin-nav-text">Import from YouTube</span>
+            </a>
+
+            <a href="{{ url_for('admin_dashboard') }}#publish" class="admin-nav-link">
+                <span class="admin-nav-icon">＋</span>
+                <span class="admin-nav-text">Publish Video</span>
+            </a>
+
+            <a href="{{ url_for('admin_content') }}"
+                class="admin-nav-link {% if request.endpoint in ['admin_content', 'edit_video'] %}active{% endif %}">
+                <span class="admin-nav-icon">▣</span>
+                <span class="admin-nav-text">Content Library</span>
+            </a>
+
+
+            <div class="admin-nav-title">SYSTEM</div>
+
+            <a href="{{ url_for('home') }}" target="_blank" class="admin-nav-link">
+                <span class="admin-nav-icon">↗</span>
+                <span class="admin-nav-text">View StudyHub</span>
+            </a>
+
+            <a href="{{ url_for('admin_logout') }}" class="admin-nav-link">
+                <span class="admin-nav-icon">⇥</span>
+                <span class="admin-nav-text">Logout</span>
+            </a>
+
+        </nav>
+    </div>
+
+
+    <div class="admin-sidebar-bottom">
+        <div class="admin-user">
+
+            <div class="admin-avatar">
+                A
+            </div>
+
+            <div>
+                <strong>Administrator</strong>
+                <span>StudyHub Admin</span>
+            </div>
+
+        </div>
+    </div>
+</aside>
