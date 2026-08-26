@@ -19,10 +19,6 @@
       <a class="brand" href="{{ url_for('home') }}">TSUKOMI <span>PADHAYEGA</span></a>
       <nav>
         <a href="{{ url_for('home') }}">StudyHub</a>
-        {% if session.get("admin") %}
-        <a href="{{ url_for('admin_dashboard') }}">Admin</a>
-        <a href="{{ url_for('admin_logout') }}">Logout</a>
-        {% endif %}
       </nav>
     </div>
   </header>
