@@ -689,29 +689,7 @@ def download_redirect(video_id):
 
     # Send student to the actual notes URL
     return redirect(video["notes_url"])
-    require_db()
 
-    if session.get("unlocked_video_id") != video_id:
-        return redirect(url_for("watch", slug=_slug_for_video(video_id)))
-
-    try:
-        video = db.videos.find_one({
-            "_id": ObjectId(video_id),
-            "published": True,
-        })
-    except Exception:
-        abort(404)
-
-    if not video:
-        abort(404)
-
-    record_analytics_event(
-        "notes_download",
-        video,
-        session.get("watch_seconds", 0),
-    )
-
-    return redirect(video["notes_url"])
 
 
 def _slug_for_video(video_id):
