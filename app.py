@@ -728,9 +728,14 @@ def admin_login():
         username = request.form.get("username", "")
         password = request.form.get("password", "")
 
+        admin_username = os.getenv("ADMIN_USERNAME")
+        admin_password = os.getenv("ADMIN_PASSWORD")
+
         if (
-            username == os.getenv("ADMIN_USERNAME", "admin")
-            and password == os.getenv("ADMIN_PASSWORD", "change-me")
+            admin_username
+            and admin_password
+            and username == admin_username
+            and password == admin_password
         ):
             session["admin"] = True
             return redirect(
@@ -1106,5 +1111,5 @@ if __name__ == "__main__":
     app.run(
         host="0.0.0.0",
         port=int(os.getenv("PORT", "5000")),
-        debug=os.getenv("FLASK_DEBUG", "1") == "1",
+        debug=os.getenv("FLASK_DEBUG", "0") == "1",
     )
